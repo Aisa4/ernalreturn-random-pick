@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>섬 돌림판</title>
+    <style>
+        :root {
+            --bg-color: #f2edf0;
+            --muted-rose: #b5838d;
+            --text-color: #5a5a5a;
+        }
+
+        body { display: flex; flex-direction: column; align-items: center; padding: 40px; background: var(--bg-color); color: var(--text-color); font-family: 'Pretendard', sans-serif; margin: 0; }
+        .main-layout { display: flex; justify-content: center; align-items: flex-start; gap: 40px; max-width: 1450px; width: 100%; }
+
+        /* 왼쪽 돌림판 섹션 */
+        .wheel-section { position: sticky; top: 40px; flex: 0 0 500px; display: flex; flex-direction: column; align-items: center; }
+        .wheel-outer { position: relative; width: 480px; height: 480px; margin-bottom: 20px; }
+        .arrow { position: absolute; top: -15px; left: 50%; transform: translateX(-50%); width: 0; height: 0; 
+                  border-left: 18px solid transparent; border-right: 18px solid transparent; border-top: 30px solid var(--muted-rose); z-index: 10; }
+        canvas { width: 100%; height: 100%; border-radius: 50%; box-shadow: 0 15px 35px rgba(0,0,0,0.08); background: white; border: 10px solid white; }
+        #spin-btn { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 80px; height: 80px; 
+                    border-radius: 50%; border: none; background: #fff; color: var(--muted-rose); cursor: pointer; 
+                    font-weight: bold; font-size: 18px; z-index: 11; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+
+        /* 결과 표시 텍스트 */
+        #result-display { margin-top: 15px; font-size: 24px; font-weight: bold; color: var(--muted-rose); min-height: 35px; text-align: center; }
+
+        /* ⭐ 돌림판 아래 고정 이미지 구역 스타일 */
+        .fixed-image-box { 
+            margin-top: 20px; 
+            width: 480px; 
+            height: 480px; 
+            background: white; 
+            border-radius: 24px; 
+            overflow: hidden; 
+            display: flex; 
+            align-items: center; 
+            justify-content: center; 
+            box-shadow: 0 10px 25px rgba(0,0,0,0.05);
+            border: 5px solid white;
+        }
+        .fixed-image-box img { width: 100%; height: 100%; object-fit: contain; }
+
+        /* 오른쪽 리스트 (4열) */
+        .list-container { flex: 1; background: rgba(255, 255, 255, 0.7); backdrop-filter: blur(10px); border-radius: 24px; padding: 30px; border: 1px solid rgba(255,255,255,0.5); }
+        .search-bar { width: 100%; padding: 15px 25px; border-radius: 15px; border: 1px solid #e0d8dc; background: #fff; margin-bottom: 25px; font-size: 16px; outline: none; box-sizing: border-box; }
+        
+        .item-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px; max-height: 75vh; overflow-y: auto; padding-right: 10px; }
+        .item-card { background: #fff; border: 1px solid #eee; border-radius: 18px; padding: 15px; text-align: center; transition: 0.2s; }
+        .item-card.active { border-color: var(--muted-rose); background: #fffafb; transform: translateY(-3px); box-shadow: 0 5px 15px rgba(181, 131, 141, 0.1); }
+        
+        .img-box { width: 100%; aspect-ratio: 1/1; background: #fdfdfd; border-radius: 14px; margin-bottom: 10px; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+        .img-box img { width: 100%; height: 100%; object-fit: cover; }
+        
+        .controls { display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 10px; }
+        .btn { cursor: pointer; width: 30px; height: 30px; border: none; background: var(--bg-color); border-radius: 8px; font-weight: bold; }
+        .count-num { font-weight: bold; font-size: 16px; min-width: 20px; }
+    </style>
+</head>
+<body>
+
+    <div class="main-layout">
+        <div class="wheel-section">
+            <div class="wheel-outer">
+                <div class="arrow"></div>
+                <canvas id="wheelCanvas" width="1000" height="1000"></canvas>
+                <button id="spin-btn">GO!</button>
+            </div>
+            
+            <div id="result-display">실험체를 선택하고 GO를 눌러주세요!</div>
+
+            <div class="fixed-image-box">
+                <img src="리미.gif" alt="리미 브이">
+            </div>
+        </div>
+
+        <div class="list-container">
+            <input type="text" class="search-bar" id="searchInput" placeholder="실험체 이름을 검색해보세요..." oninput="renderList()">
+            <div class="item-grid" id="itemGrid"></div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('wheelCanvas');
+        const ctx = canvas.getContext('2d');
+        const spinBtn = document.getElementById('spin-btn');
+        const pastelColors = ["#b5838d", "#83a5b5", "#b5d5d5", "#f9e2af", "#e2aff9", "#ffcfd2", "#cfdcff", "#d8e2dc"];
+
+        const names = [
+            "재키", "아야", "피오라", "현우", "매그너스", "자히르", "나딘", "하트", "아이솔", "리 다이린", 
+            "유키", "혜진", "쇼우", "키아라", "시셀라", "실비아", "아드리아나", "쇼이치", "엠마", "레녹스",
+            "로지", "루크", "캐시", "아델라", "버니스", "바바라", "알렉스", "수아", "레온", "일레븐", "리오", "윌리엄", "니키",
+            "나타폰", "얀", "이바", "다니엘", "제니", "카밀로", "클로에", "요한", "비앙카", "셀린",
+            "에키온", "마이", "에이든", "라우라", "띠아", "펠릭스", "엘레나", "프리야", "아디나", "마커스", "칼라", "에스텔",
+            "피올로", "마르티나", "헤이즈", "아이작", "타지아", "이렘", "테오도르", "이안", "바냐", "데비&마를렌",
+            "아르다", "아비게일", "알론소", "레니", "츠바메", "케네스", "카티야", "샬럿", "다르코", "르노어", "가넷", "유민", "히스이", "유스티나",
+            "이슈트반", "니아", "슈린", "헨리", "블레어", "미르카"
+        ];
+
+        let items = names.map(name => ({ name, count: 0 }));
+        let currentAngle = 0;
+        let isSpinning = false;
+
+        function renderList() {
+            const searchTerm = document.getElementById('searchInput').value;
+            const grid = document.getElementById('itemGrid');
+            grid.innerHTML = '';
+
+            items.forEach((item, idx) => {
+                if (item.name.includes(searchTerm)) {
+                    const imgSrc = `image/${item.name}.png`; 
+                    grid.innerHTML += `
+                        <div class="item-card ${item.count > 0 ? 'active' : ''}">
+                            <div class="img-box">
+                                <img src="${imgSrc}" alt="${item.name}" onerror="this.src='https://via.placeholder.com/150?text=None';">
+                            </div>
+                            <div style="font-size:14px; font-weight:600;">${item.name}</div>
+                            <div class="controls">
+                                <button class="btn" onclick="updateCount(${idx}, -1)">-</button>
+                                <span class="count-num">${item.count}</span>
+                                <button class="btn" onclick="updateCount(${idx}, 1)">+</button>
+                            </div>
+                        </div>
+                    `;
+                }
+            });
+            drawWheel();
+        }
+
+        window.updateCount = (idx, diff) => {
+            if (isSpinning) return;
+            if (items[idx].count + diff >= 0) {
+                items[idx].count += diff;
+                renderList();
+            }
+        };
+
+        function drawWheel() {
+            const activeItems = items.filter(item => item.count > 0);
+            const total = activeItems.reduce((sum, item) => sum + item.count, 0);
+            ctx.clearRect(0, 0, 1000, 1000);
+
+            if (total === 0) {
+                ctx.fillStyle = "#ccc";
+                ctx.textAlign = "center";
+                ctx.font = "30px sans-serif";
+                ctx.fillText("실험체를 선택해주세요", 500, 500);
+                return;
+            }
+
+            let startAngle = currentAngle;
+            activeItems.forEach((item, i) => {
+                const sliceAngle = (2 * Math.PI * item.count) / total;
+                ctx.fillStyle = pastelColors[i % pastelColors.length];
+                ctx.beginPath();
+                ctx.moveTo(500, 500);
+                ctx.arc(500, 500, 480, startAngle, startAngle + sliceAngle);
+                ctx.closePath();
+                ctx.fill();
+
+                ctx.save();
+                ctx.translate(500, 500);
+                ctx.rotate(startAngle + sliceAngle / 2);
+                ctx.fillStyle = "white";
+                ctx.font = activeItems.length > 15 ? "18px sans-serif" : "bold 28px sans-serif";
+                ctx.textAlign = "right";
+                ctx.fillText(item.name, 450, 10);
+                ctx.restore();
+                startAngle += sliceAngle;
+            });
+        }
+
+        function spin() {
+            if (isSpinning) return;
+            const activeItems = items.filter(item => item.count > 0);
+            if (activeItems.length === 0) return;
+
+            isSpinning = true;
+            document.getElementById('result-display').innerText = "결과를 기다리는 중...";
+            let rotationSpeed = Math.random() * 0.2 + 0.4;
+            let friction = 0.993;
+
+            function animate() {
+                if (rotationSpeed < 0.002) {
+                    isSpinning = false;
+                    checkWinner();
+                    return;
+                }
+                currentAngle += rotationSpeed;
+                rotationSpeed *= friction;
+                drawWheel();
+                requestAnimationFrame(animate);
+            }
+            animate();
+        }
+
+        function checkWinner() {
+            const activeItems = items.filter(item => item.count > 0);
+            const total = activeItems.reduce((sum, item) => sum + item.count, 0);
+            let normalizedAngle = (1.5 * Math.PI - currentAngle) % (2 * Math.PI);
+            while (normalizedAngle < 0) normalizedAngle += 2 * Math.PI;
+
+            let startAngle = 0;
+            for (let item of activeItems) {
+                const sliceAngle = (2 * Math.PI * item.count) / total;
+                if (normalizedAngle >= startAngle && normalizedAngle < startAngle + sliceAngle) {
+                    document.getElementById('result-display').innerText = `✨ ${item.name} 당첨! ✨`;
+                    break;
+                }
+                startAngle += sliceAngle;
+            }
+        }
+
+        spinBtn.addEventListener('click', spin);
+        renderList();
+    </script>
+</body>
+</html>
